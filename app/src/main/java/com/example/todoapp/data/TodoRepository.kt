@@ -8,9 +8,11 @@ import kotlinx.coroutines.flow.map
  */
 interface TodoRepository {
     fun observeTodos(): Flow<List<TodoItem>>
+    suspend fun getById(id: Long): TodoItem?
+    suspend fun getActiveReminders(): List<TodoItem>
     suspend fun upsertTodo(item: TodoItem): Long
     suspend fun deleteTodo(item: TodoItem)
-    suspend fun clearCompleted()
+    suspend fun clearCompleted(): List<TodoItem>
 }
 
 /**
@@ -22,6 +24,12 @@ class RoomTodoRepository(
 
     override fun observeTodos(): Flow<List<TodoItem>> =
         dao.observeAll().map { entities -> entities.map { it.toDomain() } }
+
+    override suspend fun getById(id: Long): TodoItem? =
+        dao.getById(id)?.toDomain()
+
+    override suspend fun getActiveReminders(): List<TodoItem> =
+        dao.getActiveReminders().map { it.toDomain() }
 
     override suspend fun upsertTodo(item: TodoItem): Long {
         val entity = TodoEntity.fromDomain(item)
@@ -37,7 +45,8 @@ class RoomTodoRepository(
         dao.delete(TodoEntity.fromDomain(item))
     }
 
-    override suspend fun clearCompleted() {
+    override suspend fun clearCompleted(): List<TodoItem> {
         dao.deleteCompleted()
+        return emptyList()
     }
 }

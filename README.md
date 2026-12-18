@@ -1,11 +1,14 @@
-# Tasks — Android Todo App
+# TaskFlow — Full-Featured Android Todo App
 
-A Material 3 Jetpack Compose Todo app with local Room persistence, priorities, due dates, search, filtering, sorting, and undo-delete.
+A modern Material 3 Jetpack Compose Todo app with:
+- **Alarms & Notifications**: Exact date + time alarms via `AlarmManager`, **Mark Done** and **Snooze 10m** notification actions, and automatic reboot rescheduling.
+- **Date & Time Picker**: Separate Date and Time pickers plus quick presets (**Today Evening**, **Tomorrow 9 AM**, **Weekend**).
+- **Modern Dashboard UI**: Gradient focus card with animated completion ring, overdue/today/alarm stats, segmented status tabs, and category filter chips.
+- **Categories, Repeat & Subtasks**: 6 color-coded categories with icons, Daily/Weekly/Monthly repeat intervals, priority accent bars, and expandable checklist subtasks.
+- **Custom Branding**: Custom vector/Canvas TaskFlow emblem, empty-state illustration, and layered app launcher icon.
 
 ## Get Your APK via GitHub Actions
 
-1. Extract `TodoApp.zip` and upload/push all files (including the hidden `.github` folder) to a new GitHub repository.
-2. Open the **Actions** tab in your GitHub repository.
-   - The **Build Android APK** workflow runs automatically on pushes to `main`/`master`, or you can click **Run workflow** manually.
-3. Once the workflow finishes, click the completed run and download **TodoApp-debug-apk** under **Artifacts**.
-4. Unzip the downloaded artifact and install `app-debug.apk` on your Android device (Android 7.0 / API 24+).
+1. Upload/push the extracted files to your GitHub repository (if `.github` is hidden in your file picker, add `.github/workflows/build-apk.yml` via **Add file → Create new file** on GitHub).
+2. Open the **Actions** tab and wait for **Build Android APK** to complete.
+3. Download **TodoApp-debug-apk** under **Artifacts**, unzip it, and install `app-debug.apk`.

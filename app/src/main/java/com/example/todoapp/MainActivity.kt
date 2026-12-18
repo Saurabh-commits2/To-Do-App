@@ -12,7 +12,8 @@ import com.example.todoapp.ui.theme.TodoTheme
 class MainActivity : ComponentActivity() {
 
     private val viewModel: TodoViewModel by viewModels {
-        TodoViewModel.Factory((application as TodoApplication).repository)
+        val app = application as TodoApplication
+        TodoViewModel.Factory(app.repository, app.alarmScheduler)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

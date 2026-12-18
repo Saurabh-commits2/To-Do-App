@@ -16,6 +16,12 @@ interface TodoDao {
     @Query("SELECT * FROM todos ORDER BY isCompleted ASC, createdAtMillis DESC")
     fun observeAll(): Flow<List<TodoEntity>>
 
+    @Query("SELECT * FROM todos WHERE id = :id LIMIT 1")
+    suspend fun getById(id: Long): TodoEntity?
+
+    @Query("SELECT * FROM todos WHERE isCompleted = 0 AND reminderEnabled = 1 AND dueDateMillis IS NOT NULL")
+    suspend fun getActiveReminders(): List<TodoEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(todo: TodoEntity): Long
 

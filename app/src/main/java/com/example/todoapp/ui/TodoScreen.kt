@@ -1,6 +1,14 @@
 package com.example.todoapp.ui
 
+import android.Manifest
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,30 +20,39 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.CheckCircleOutline
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.MoreVert
-import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.SwapVert
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.NotificationsOff
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -45,16 +62,26 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.todoapp.alarm.NotificationHelper
+import com.example.todoapp.alarm.TodoAlarmScheduler
+import com.example.todoapp.data.TaskCategory
 import com.example.todoapp.data.TodoItem
 import com.example.todoapp.ui.components.AddEditTodoSheet
+import com.example.todoapp.ui.components.DashboardHeader
+import com.example.todoapp.ui.components.TaskFlowHeroIllustration
+import com.example.todoapp.ui.components.TaskFlowLogo
 import com.example.todoapp.ui.components.TodoItemCard
+import com.example.todoapp.ui.components.categoryColor
+import com.example.todoapp.ui.components.categoryIcon
 import kotlinx.coroutines.launch
 
 /**
- * Main screen displaying filters, search, sorted task list, and task creation/editing sheet.
+ * Main TaskFlow screen with branded header, dashboard progress card, category filters, and alarm-enabled task cards.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -63,6 +90,7 @@ fun TodoScreen(
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
@@ -70,6 +98,25 @@ fun TodoScreen(
     var isSheetOpen by remember { mutableStateOf(false) }
     var showSortMenu by remember { mutableStateOf(false) }
     var showOverflowMenu by remember { mutableStateOf(false) }
+    var dismissExactAlarmHint by remember { mutableStateOf(false) }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (!granted) {
+            scope.launch {
+                snackbarHostState.showSnackbar("Enable notifications in Settings so task alarms can alert you.")
+            }
+        }
+    }
+
+    val requestNotificationPermission: () -> Unit = {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            !NotificationHelper.hasNotificationPermission(context)
+        ) {
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -77,12 +124,19 @@ fun TodoScreen(
         topBar = {
             TopAppBar(
                 title = {
-                    Column {
-                        Text(text = "Tasks")
-                        if (uiState.totalCount > 0) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        TaskFlowLogo(size = 34.dp)
+                        Column {
                             Text(
-                                text = "${uiState.activeCount} remaining",
-                                style = MaterialTheme.typography.labelMedium,
+                                text = "TaskFlow",
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "${uiState.activeCount} active",
+                                style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
@@ -92,9 +146,9 @@ fun TodoScreen(
                     IconButton(onClick = { viewModel.setSearchActive(!uiState.isSearchActive) }) {
                         Icon(
                             imageVector = if (uiState.isSearchActive) {
-                                Icons.Outlined.Close
+                                Icons.Rounded.Close
                             } else {
-                                Icons.Outlined.Search
+                                Icons.Rounded.Search
                             },
                             contentDescription = "Search tasks"
                         )
@@ -103,7 +157,7 @@ fun TodoScreen(
                     Box {
                         IconButton(onClick = { showSortMenu = true }) {
                             Icon(
-                                imageVector = Icons.Outlined.SwapVert,
+                                imageVector = Icons.Rounded.SwapVert,
                                 contentDescription = "Sort tasks"
                             )
                         }
@@ -130,7 +184,7 @@ fun TodoScreen(
                         Box {
                             IconButton(onClick = { showOverflowMenu = true }) {
                                 Icon(
-                                    imageVector = Icons.Outlined.MoreVert,
+                                    imageVector = Icons.Rounded.MoreVert,
                                     contentDescription = "More options"
                                 )
                             }
@@ -152,17 +206,19 @@ fun TodoScreen(
             )
         },
         floatingActionButton = {
-            FloatingActionButton(
+            ExtendedFloatingActionButton(
                 onClick = {
                     editingTodo = null
                     isSheetOpen = true
-                }
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.Add,
-                    contentDescription = "Add task"
-                )
-            }
+                },
+                icon = {
+                    Icon(
+                        imageVector = Icons.Rounded.Add,
+                        contentDescription = null
+                    )
+                },
+                text = { Text("New Task") }
+            )
         }
     ) { innerPadding ->
         Column(
@@ -174,11 +230,11 @@ fun TodoScreen(
                 OutlinedTextField(
                     value = uiState.searchQuery,
                     onValueChange = viewModel::setSearchQuery,
-                    placeholder = { Text("Search by title or notes") },
+                    placeholder = { Text("Search tasks, notes, or subtasks") },
                     singleLine = true,
                     leadingIcon = {
                         Icon(
-                            imageVector = Icons.Outlined.Search,
+                            imageVector = Icons.Rounded.Search,
                             contentDescription = null
                         )
                     },
@@ -186,19 +242,46 @@ fun TodoScreen(
                         if (uiState.searchQuery.isNotEmpty()) {
                             IconButton(onClick = { viewModel.setSearchQuery("") }) {
                                 Icon(
-                                    imageVector = Icons.Outlined.Close,
+                                    imageVector = Icons.Rounded.Close,
                                     contentDescription = "Clear search"
                                 )
                             }
                         }
                     },
+                    shape = RoundedCornerShape(16.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 6.dp)
                 )
             }
 
-            FilterRow(
+            if (
+                uiState.activeAlarmsCount > 0 &&
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                !TodoAlarmScheduler.canScheduleExactAlarms(context) &&
+                !dismissExactAlarmHint
+            ) {
+                ExactAlarmPermissionBanner(
+                    onAllow = {
+                        val intent = Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
+                            data = Uri.parse("package:${context.packageName}")
+                        }
+                        context.startActivity(intent)
+                    },
+                    onDismiss = { dismissExactAlarmHint = true }
+                )
+            }
+
+            DashboardHeader(
+                totalCount = uiState.totalCount,
+                completedCount = uiState.completedCount,
+                dueTodayCount = uiState.dueTodayCount,
+                activeAlarmsCount = uiState.activeAlarmsCount,
+                overdueCount = uiState.overdueCount,
+                progressFraction = uiState.progressFraction
+            )
+
+            StatusSegmentedFilter(
                 selectedFilter = uiState.filter,
                 totalCount = uiState.totalCount,
                 activeCount = uiState.activeCount,
@@ -206,11 +289,16 @@ fun TodoScreen(
                 onSelectFilter = viewModel::setFilter
             )
 
+            CategoryFilterRow(
+                selectedCategory = uiState.selectedCategory,
+                onSelectCategory = viewModel::setCategory
+            )
+
             if (uiState.items.isEmpty()) {
                 EmptyTodoState(
                     hasAnyTodos = uiState.totalCount > 0,
                     filter = uiState.filter,
-                    hasSearch = uiState.searchQuery.isNotBlank()
+                    hasSearch = uiState.searchQuery.isNotBlank() || uiState.selectedCategory != null
                 )
             } else {
                 LazyColumn(
@@ -218,8 +306,8 @@ fun TodoScreen(
                     contentPadding = PaddingValues(
                         start = 16.dp,
                         end = 16.dp,
-                        top = 8.dp,
-                        bottom = 88.dp
+                        top = 6.dp,
+                        bottom = 96.dp
                     ),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
@@ -230,6 +318,9 @@ fun TodoScreen(
                         TodoItemCard(
                             item = item,
                             onToggleCompleted = { viewModel.toggleCompleted(item) },
+                            onToggleSubtask = { subtaskId ->
+                                viewModel.toggleSubtask(item, subtaskId)
+                            },
                             onEdit = {
                                 editingTodo = item
                                 isSheetOpen = true
@@ -260,13 +351,19 @@ fun TodoScreen(
         AddEditTodoSheet(
             existingTodo = editingTodo,
             onDismiss = { isSheetOpen = false },
-            onSave = { title, description, priority, dueDateMillis ->
+            onRequestNotificationPermission = requestNotificationPermission,
+            onSave = { title, description, priority, category, dueDateMillis, hasDueTime, reminderEnabled, repeatInterval, subtasks ->
                 viewModel.saveTodo(
                     existing = editingTodo,
                     title = title,
                     description = description,
                     priority = priority,
-                    dueDateMillis = dueDateMillis
+                    category = category,
+                    dueDateMillis = dueDateMillis,
+                    hasDueTime = hasDueTime,
+                    reminderEnabled = reminderEnabled,
+                    repeatInterval = repeatInterval,
+                    subtasks = subtasks
                 )
                 isSheetOpen = false
             }
@@ -275,29 +372,121 @@ fun TodoScreen(
 }
 
 @Composable
-private fun FilterRow(
+private fun ExactAlarmPermissionBanner(
+    onAllow: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp),
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.secondaryContainer
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.NotificationsOff,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = "Allow exact alarms for on-the-minute reminders",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                modifier = Modifier.weight(1f)
+            )
+            TextButton(onClick = onAllow) {
+                Text("Allow")
+            }
+            IconButton(
+                onClick = onDismiss,
+                modifier = Modifier.size(28.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = "Dismiss",
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun StatusSegmentedFilter(
     selectedFilter: TodoFilter,
     totalCount: Int,
     activeCount: Int,
     completedCount: Int,
     onSelectFilter: (TodoFilter) -> Unit
 ) {
-    Row(
+    SingleChoiceSegmentedButtonRow(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+            .padding(horizontal = 16.dp, vertical = 4.dp)
     ) {
-        TodoFilter.entries.forEach { filter ->
+        TodoFilter.entries.forEachIndexed { index, filter ->
             val count = when (filter) {
                 TodoFilter.ALL -> totalCount
                 TodoFilter.ACTIVE -> activeCount
                 TodoFilter.COMPLETED -> completedCount
             }
-            FilterChip(
+            SegmentedButton(
                 selected = selectedFilter == filter,
                 onClick = { onSelectFilter(filter) },
-                label = { Text("${filter.label} ($count)") }
+                shape = SegmentedButtonDefaults.itemShape(
+                    index = index,
+                    count = TodoFilter.entries.size
+                )
+            ) {
+                Text("${filter.label} ($count)")
+            }
+        }
+    }
+}
+
+@Composable
+private fun CategoryFilterRow(
+    selectedCategory: TaskCategory?,
+    onSelectCategory: (TaskCategory?) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        FilterChip(
+            selected = selectedCategory == null,
+            onClick = { onSelectCategory(null) },
+            label = { Text("All Categories") }
+        )
+        TaskCategory.entries.forEach { category ->
+            val color = categoryColor(category)
+            FilterChip(
+                selected = selectedCategory == category,
+                onClick = {
+                    onSelectCategory(if (selectedCategory == category) null else category)
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = categoryIcon(category),
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                },
+                label = { Text(category.label) },
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = color.copy(alpha = 0.18f),
+                    selectedLabelColor = color,
+                    selectedLeadingIconColor = color
+                )
             )
         }
     }
@@ -310,11 +499,11 @@ private fun EmptyTodoState(
     hasSearch: Boolean
 ) {
     val (headline, body) = when {
-        hasSearch -> "No matching tasks" to "Try adjusting your search query."
-        !hasAnyTodos -> "All clear" to "Tap + to add your first task."
-        filter == TodoFilter.ACTIVE -> "Nothing left to do" to "All your tasks are completed."
-        filter == TodoFilter.COMPLETED -> "No completed tasks" to "Check off a task to see it here."
-        else -> "No tasks" to "Tap + to add a task."
+        hasSearch -> "No matching tasks" to "Try a different search term or category."
+        !hasAnyTodos -> "Welcome to TaskFlow" to "Tap + New Task to schedule tasks, checklists, and alarms."
+        filter == TodoFilter.ACTIVE -> "You're all caught up!" to "Every active task has been completed."
+        filter == TodoFilter.COMPLETED -> "No completed tasks yet" to "Check off tasks to track your progress."
+        else -> "No tasks" to "Tap + New Task to add a task."
     }
 
     Box(
@@ -324,19 +513,15 @@ private fun EmptyTodoState(
         contentAlignment = Alignment.Center
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(
-                imageVector = Icons.Outlined.CheckCircleOutline,
-                contentDescription = null,
-                modifier = Modifier.size(56.dp),
-                tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.7f)
-            )
+            TaskFlowHeroIllustration()
             Spacer(modifier = Modifier.height(12.dp))
             Text(
                 text = headline,
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold,
                 textAlign = TextAlign.Center
             )
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(6.dp))
             Text(
                 text = body,
                 style = MaterialTheme.typography.bodyMedium,
