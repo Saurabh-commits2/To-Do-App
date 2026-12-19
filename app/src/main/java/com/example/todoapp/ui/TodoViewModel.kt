@@ -167,6 +167,21 @@ class TodoViewModel(
         searchQueryFlow.value = query
     }
 
+    fun saveParsedQuickTask(parsed: ParsedQuickTask) {
+        saveTodo(
+            existing = null,
+            title = parsed.title,
+            description = "",
+            priority = parsed.priority,
+            category = parsed.category,
+            dueDateMillis = parsed.dueDateMillis,
+            hasDueTime = parsed.hasDueTime,
+            reminderEnabled = parsed.alarmEnabled,
+            repeatInterval = parsed.repeatInterval,
+            subtasks = emptyList()
+        )
+    }
+
     fun saveTodo(
         existing: TodoItem?,
         title: String,

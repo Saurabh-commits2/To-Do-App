@@ -29,6 +29,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SwapVert
@@ -66,13 +67,19 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.todoapp.alarm.AlarmPopupScreen
+import com.example.todoapp.alarm.AlarmStateHolder
 import com.example.todoapp.alarm.NotificationHelper
+import com.example.todoapp.alarm.TodoAlarmReceiver
 import com.example.todoapp.alarm.TodoAlarmScheduler
 import com.example.todoapp.data.TaskCategory
 import com.example.todoapp.data.TodoItem
 import com.example.todoapp.ui.components.AddEditTodoSheet
 import com.example.todoapp.ui.components.DashboardHeader
+import com.example.todoapp.ui.components.MagicQuickAddBar
 import com.example.todoapp.ui.components.TaskFlowHeroIllustration
 import com.example.todoapp.ui.components.TaskFlowLogo
 import com.example.todoapp.ui.components.TodoItemCard
@@ -81,7 +88,7 @@ import com.example.todoapp.ui.components.categoryIcon
 import kotlinx.coroutines.launch
 
 /**
- * Main TaskFlow screen with branded header, dashboard progress card, category filters, and alarm-enabled task cards.
+ * Main TaskFlow screen with branded header, Magic Quick Add, dashboard progress card, category filters, and alarm pop-up support.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -90,6 +97,7 @@ fun TodoScreen(
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val activeAlarm by AlarmStateHolder.activeAlarm.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -98,14 +106,14 @@ fun TodoScreen(
     var isSheetOpen by remember { mutableStateOf(false) }
     var showSortMenu by remember { mutableStateOf(false) }
     var showOverflowMenu by remember { mutableStateOf(false) }
-    var dismissExactAlarmHint by remember { mutableStateOf(false) }
+    var dismissAlarmPermissionHint by remember { mutableStateOf(false) }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
         if (!granted) {
             scope.launch {
-                snackbarHostState.showSnackbar("Enable notifications in Settings so task alarms can alert you.")
+                snackbarHostState.showSnackbar("Enable notifications in Settings so task alarms can ring.")
             }
         }
     }
@@ -180,18 +188,40 @@ fun TodoScreen(
                         }
                     }
 
-                    if (uiState.completedCount > 0) {
-                        Box {
-                            IconButton(onClick = { showOverflowMenu = true }) {
-                                Icon(
-                                    imageVector = Icons.Rounded.MoreVert,
-                                    contentDescription = "More options"
-                                )
-                            }
-                            DropdownMenu(
-                                expanded = showOverflowMenu,
-                                onDismissRequest = { showOverflowMenu = false }
-                            ) {
+                    Box {
+                        IconButton(onClick = { showOverflowMenu = true }) {
+                            Icon(
+                                imageVector = Icons.Rounded.MoreVert,
+                                contentDescription = "More options"
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = showOverflowMenu,
+                            onDismissRequest = { showOverflowMenu = false }
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("Test Alarm (5s)") },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Rounded.NotificationsActive,
+                                        contentDescription = null
+                                    )
+                                },
+                                onClick = {
+                                    showOverflowMenu = false
+                                    requestNotificationPermission()
+                                    TodoAlarmScheduler(context).scheduleAt(
+                                        todoId = TodoAlarmReceiver.TEST_ALARM_ID,
+                                        title = "Test TaskFlow Alarm",
+                                        categoryLabel = "Demo",
+                                        triggerAtMillis = System.currentTimeMillis() + 5_000L
+                                    )
+                                    scope.launch {
+                                        snackbarHostState.showSnackbar("Test alarm will ring in 5 seconds")
+                                    }
+                                }
+                            )
+                            if (uiState.completedCount > 0) {
                                 DropdownMenuItem(
                                     text = { Text("Clear completed (${uiState.completedCount})") },
                                     onClick = {
@@ -255,20 +285,30 @@ fun TodoScreen(
                 )
             }
 
-            if (
-                uiState.activeAlarmsCount > 0 &&
-                Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-                !TodoAlarmScheduler.canScheduleExactAlarms(context) &&
-                !dismissExactAlarmHint
-            ) {
-                ExactAlarmPermissionBanner(
+            val needsExactAlarm = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                !TodoAlarmScheduler.canScheduleExactAlarms(context)
+            val needsFullScreen = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+                !NotificationHelper.canUseFullScreenIntent(context)
+
+            if (uiState.activeAlarmsCount > 0 && (needsExactAlarm || needsFullScreen) && !dismissAlarmPermissionHint) {
+                AlarmPermissionBanner(
+                    message = if (needsExactAlarm) {
+                        "Allow exact alarms for on-the-minute ringing"
+                    } else {
+                        "Allow full-screen alarms for lockscreen pop-ups"
+                    },
                     onAllow = {
-                        val intent = Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
+                        val action = if (needsExactAlarm) {
+                            Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM
+                        } else {
+                            Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT
+                        }
+                        val intent = Intent(action).apply {
                             data = Uri.parse("package:${context.packageName}")
                         }
                         context.startActivity(intent)
                     },
-                    onDismiss = { dismissExactAlarmHint = true }
+                    onDismiss = { dismissAlarmPermissionHint = true }
                 )
             }
 
@@ -279,6 +319,15 @@ fun TodoScreen(
                 activeAlarmsCount = uiState.activeAlarmsCount,
                 overdueCount = uiState.overdueCount,
                 progressFraction = uiState.progressFraction
+            )
+
+            MagicQuickAddBar(
+                onAddParsedTask = { parsed ->
+                    if (parsed.alarmEnabled) {
+                        requestNotificationPermission()
+                    }
+                    viewModel.saveParsedQuickTask(parsed)
+                }
             )
 
             StatusSegmentedFilter(
@@ -347,6 +396,51 @@ fun TodoScreen(
         }
     }
 
+    // Immediate full-screen pop-up inside the app whenever an alarm is actively ringing
+    activeAlarm?.let { alarm ->
+        Dialog(
+            onDismissRequest = {},
+            properties = DialogProperties(
+                dismissOnBackPress = false,
+                dismissOnClickOutside = false,
+                usePlatformDefaultWidth = false
+            )
+        ) {
+            AlarmPopupScreen(
+                title = alarm.title,
+                categoryLabel = alarm.categoryLabel,
+                startedAtMillis = alarm.startedAtMillis,
+                canMarkDone = alarm.todoId > 0L && alarm.todoId != TodoAlarmReceiver.TEST_ALARM_ID,
+                onMarkDone = {
+                    context.sendBroadcast(
+                        Intent(context, TodoAlarmReceiver::class.java).apply {
+                            action = TodoAlarmReceiver.ACTION_COMPLETE_TASK
+                            putExtra(TodoAlarmReceiver.EXTRA_TODO_ID, alarm.todoId)
+                        }
+                    )
+                },
+                onSnooze = {
+                    context.sendBroadcast(
+                        Intent(context, TodoAlarmReceiver::class.java).apply {
+                            action = TodoAlarmReceiver.ACTION_SNOZE_TASK
+                            putExtra(TodoAlarmReceiver.EXTRA_TODO_ID, alarm.todoId)
+                            putExtra(TodoAlarmReceiver.EXTRA_TODO_TITLE, alarm.title)
+                            putExtra(TodoAlarmReceiver.EXTRA_TODO_CATEGORY, alarm.categoryLabel)
+                        }
+                    )
+                },
+                onCancel = {
+                    context.sendBroadcast(
+                        Intent(context, TodoAlarmReceiver::class.java).apply {
+                            action = TodoAlarmReceiver.ACTION_CANCEL_ALARM
+                            putExtra(TodoAlarmReceiver.EXTRA_TODO_ID, alarm.todoId)
+                        }
+                    )
+                }
+            )
+        }
+    }
+
     if (isSheetOpen) {
         AddEditTodoSheet(
             existingTodo = editingTodo,
@@ -372,7 +466,8 @@ fun TodoScreen(
 }
 
 @Composable
-private fun ExactAlarmPermissionBanner(
+private fun AlarmPermissionBanner(
+    message: String,
     onAllow: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -395,7 +490,7 @@ private fun ExactAlarmPermissionBanner(
             )
             Spacer(modifier = Modifier.width(8.dp))
             Text(
-                text = "Allow exact alarms for on-the-minute reminders",
+                text = message,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSecondaryContainer,
                 modifier = Modifier.weight(1f)
@@ -500,7 +595,7 @@ private fun EmptyTodoState(
 ) {
     val (headline, body) = when {
         hasSearch -> "No matching tasks" to "Try a different search term or category."
-        !hasAnyTodos -> "Welcome to TaskFlow" to "Tap + New Task to schedule tasks, checklists, and alarms."
+        !hasAnyTodos -> "Welcome to TaskFlow" to "Try Magic Add above or tap + New Task to schedule an alarm."
         filter == TodoFilter.ACTIVE -> "You're all caught up!" to "Every active task has been completed."
         filter == TodoFilter.COMPLETED -> "No completed tasks yet" to "Check off tasks to track your progress."
         else -> "No tasks" to "Tap + New Task to add a task."
